@@ -270,7 +270,15 @@ class PlexMeetsHomeAssistant extends HTMLElement {
 		}
 		const scrollListener = () => {
 			// todo: improve performance by calculating this when needed only
-			if (this.detailsShown && this.activeMovieElem && !isVideoFullScreen(this) && this.isVisible) {
+			// The lock below works on the page scroll; inside a scrolling popup it would only
+			// move the page behind the popup, so leave it out there.
+			if (
+				this.detailsShown &&
+				this.activeMovieElem &&
+				!isVideoFullScreen(this) &&
+				this.isVisible &&
+				!this.getScrollParent()
+			) {
 				const seasonContainers = this.getElementsByClassName('seasonContainer') as HTMLCollectionOf<HTMLElement>;
 				const episodeContainers = this.getElementsByClassName('episodeContainer') as HTMLCollectionOf<HTMLElement>;
 				const seasonElems = this.getElementsByClassName('seasonElem') as HTMLCollectionOf<HTMLElement>;
@@ -2067,8 +2075,33 @@ class PlexMeetsHomeAssistant extends HTMLElement {
 		}
 	};
 
+	// Nearest ancestor (crossing shadow roots and slots) that scrolls on its own, such as a
+	// browser_mod popup or a dialog. Undefined when the page itself scrolls.
+	getScrollParent = (): HTMLElement | undefined => {
+		let node: any = this.assignedSlot || this.parentNode || (this as any).host;
+		while (node && node !== document.body && node !== document.documentElement) {
+			if (node.nodeType === Node.ELEMENT_NODE) {
+				const { overflowY } = getComputedStyle(node);
+				if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight + 1) {
+					return node as HTMLElement;
+				}
+			}
+			node = node.assignedSlot || node.parentNode || node.host;
+		}
+		return undefined;
+	};
+
 	getTop = (): number => {
 		if (this.card) {
+			// Inside a scrolling popup the page scroll position stays at 0, which put the
+			// details at the very top of the list while the user looked at a poster further
+			// down. Use the part of the card that is visible in that popup instead.
+			const scrollParent = this.getScrollParent();
+			if (scrollParent) {
+				const visibleTop = Math.max(scrollParent.getBoundingClientRect().top + scrollParent.clientTop, 0);
+				const cardTop = this.card.getBoundingClientRect().top;
+				return Math.max(Math.round(visibleTop - cardTop), 0);
+			}
 			const doc = document.documentElement;
 			const top = (window.pageYOffset || doc.scrollTop) - (doc.clientTop || 0);
 			const cardTop = getOffset(this.card).top;
